@@ -162,7 +162,7 @@ const generateSessionToken = (): string => {
     return `${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
 };
 
-const toSha256Hex = async (value: string): Promise<string> => {
+export const toSha256Hex = async (value: string): Promise<string> => {
     const bytes = new TextEncoder().encode(value);
     const digest = await crypto.subtle.digest("SHA-256", bytes);
 

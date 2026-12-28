@@ -10,6 +10,7 @@ interface AuthState {
   isLoading: boolean
   error: string | null
   showAuthModal: boolean
+  loginWithPasskey: () => Promise<void>
   startLogin: (token: string) => Promise<AdminLoginResponse>
   verifyLogin: (challengeId: string, code: string) => Promise<void>
   logout: () => Promise<void>
@@ -23,6 +24,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
   error: null,
   showAuthModal: false,
+
+  loginWithPasskey: async () => {
+    const result = await apiClient.loginWithPasskey()
+    if (result.data?.requiresVerification !== false) throw new Error(i18n.t('auth.loginResponseInvalid'))
+    clearAdminCredentials()
+    set({ isAuthenticated: true, isLoading: false, showAuthModal: false, error: null })
+  },
 
   startLogin: async (token: string) => {
     set({ isLoading: true, error: null })

@@ -39,6 +39,22 @@ CREATE TABLE IF NOT EXISTS admin_login_challenge (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS admin_passkey (
+    origin TEXT PRIMARY KEY,
+    id TEXT NOT NULL,
+    public_key TEXT NOT NULL,
+    counter INTEGER NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS admin_passkey_challenge (
+    challenge TEXT PRIMARY KEY,
+    origin TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    session_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_passkey_expiry
+    ON admin_passkey_challenge (expires_at);
 CREATE TABLE IF NOT EXISTS admin_session (
     token_hash TEXT PRIMARY KEY,
     expires_at TEXT NOT NULL,

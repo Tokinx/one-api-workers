@@ -39,10 +39,15 @@ import {
     validateAdminSession,
 } from "./auth_shared"
 
+import { passkeys } from "./passkeys"
+
 const app = new Hono<HonoCustomType>()
 export const api = fromHono(app)
 
 const PUBLIC_AUTH_ROUTES = new Set([
+    "/api/admin/auth/passkey/status",
+    "/api/admin/auth/passkey/login/options",
+    "/api/admin/auth/passkey/login/verify",
     "/api/admin/auth/login",
     "/api/admin/auth/verify",
 ]);
@@ -91,6 +96,7 @@ app.use('/api/admin/*', async (c, next) => {
 api.post("/api/admin/db_initialize", DBInitializeEndpoint)
 
 // Authentication routes
+app.route("/api/admin/auth/passkey", passkeys)
 api.post("/api/admin/auth/login", AdminLoginStartEndpoint)
 api.post("/api/admin/auth/verify", AdminLoginVerifyEndpoint)
 api.post("/api/admin/auth/logout", AdminLogoutEndpoint)

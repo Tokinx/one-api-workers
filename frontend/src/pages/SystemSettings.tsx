@@ -1,3 +1,4 @@
+import { PasskeySettings } from "@/components/PasskeySettings";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bot, Check, FileText, Shield, SlidersHorizontal } from "lucide-react";
@@ -257,6 +258,7 @@ export function SystemSettings() {
       }
     >
       <Card className="space-y-6 border-0 p-6">
+        <PasskeySettings />
         <section className="space-y-4">
           <div className="flex items-start gap-3">
             <div className="mt-0.5 rounded-lg bg-muted-foreground/10 p-2 text-muted-foreground">

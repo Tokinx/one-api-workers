@@ -1,4 +1,17 @@
 {
+  "passkey": {
+    "title": "Sign in with a passkey",
+    "description": "Make your passkey the default and skip Telegram verification. You can still use your admin token.",
+    "add": "Add and enable passkey",
+    "remove": "Remove passkey",
+    "confirm": "You’ll need your admin token to sign in. Remove this passkey?",
+    "unsupported": "Use HTTPS or localhost and a browser that supports passkeys.",
+    "saved": "Passkey settings updated",
+    "failed": "Passkey request incomplete. Please try again.",
+    "prompt": "Verify using your fingerprint, face, or device PIN.",
+    "useToken": "Use admin token",
+    "useKey": "Use passkey"
+  },
   "common": {
     "save": "Save",
     "saving": "Saving...",

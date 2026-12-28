@@ -22,6 +22,7 @@
     "url": "https://github.com/Tokinx/one-api-workers/issues"
   },
   "dependencies": {
+    "@simplewebauthn/server": "^13",
     "chanfana": "^3.6.0",
     "hono": "^4.13.18",
     "zod": "^4.6.7"

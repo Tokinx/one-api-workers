@@ -76,7 +76,7 @@ const loginVerifyRequestSchema = z.object({
     code: z.string().trim().regex(/^\d{6}$/, "验证码必须为 6 位数字"),
 });
 
-const buildDirectLoginResponse = async (
+export const buildDirectLoginResponse = async (
     c: Context<HonoCustomType>,
     telegramSecurityEnabled: boolean
 ) => {

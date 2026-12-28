@@ -1,3 +1,4 @@
+import { startAuthentication, startRegistration, type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser'
 import {
   ApiResponse,
   AudioTestResponse,
@@ -195,6 +196,15 @@ async function request<T>(
 }
 
 // API 方法
+export type PasskeyStatus = { registered: boolean; enabled: boolean }
+
+function passkeyRequest<T>(path: string, body: unknown = {}) {
+  return request<T>(`/api/admin/auth/passkey/${path}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  }, { skipUnauthorizedHandler: path.startsWith('login/') })
+}
+
 export const apiClient = {
   // 通用方法
   get: <T>(endpoint: string) => request<T>(endpoint, { method: 'GET' }),
@@ -387,6 +397,20 @@ export const apiClient = {
 
   // Auth check
   checkAuth: () => request<ApiResponse>('/api/admin/channel', { method: 'GET' }),
+
+  passkeyStatus: () => passkeyRequest<PasskeyStatus>('status'),
+  togglePasskey: (enabled: boolean) => passkeyRequest<PasskeyStatus>('toggle', { enabled }),
+  removePasskey: () => passkeyRequest<PasskeyStatus>('remove'),
+  registerPasskey: async () => {
+    const optionsJSON = await passkeyRequest<PublicKeyCredentialCreationOptionsJSON>('register/options')
+    const response = await startRegistration({ optionsJSON })
+    return passkeyRequest<PasskeyStatus>('register/verify', { challenge: optionsJSON.challenge, response })
+  },
+  loginWithPasskey: async () => {
+    const optionsJSON = await passkeyRequest<PublicKeyCredentialRequestOptionsJSON>('login/options')
+    const response = await startAuthentication({ optionsJSON })
+    return passkeyRequest<ApiResponse<AdminLoginResponse>>('login/verify', { challenge: optionsJSON.challenge, response })
+  },
 
   startAdminLogin: (token: string) =>
     request<ApiResponse<AdminLoginResponse>>('/api/admin/auth/login', {
