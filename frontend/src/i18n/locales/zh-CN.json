@@ -1,16 +1,21 @@
 {
   "passkey": {
     "title": "PassKey 登录",
-    "description": "开启后默认使用 PassKey 登录，无需 Telegram 验证码。仍可使用管理员令牌。",
-    "add": "添加并开启 PassKey",
-    "remove": "移除 PassKey",
-    "confirm": "移除后需使用管理员令牌登录。确定移除吗？",
+    "description": "开启 PassKey 登录更安全、更便捷，无需 Telegram 验证码二次验证。",
+    "add": "添加 PassKey",
+    "remove": "删除",
+    "confirm": "确定删除「{{name}}」吗？其他 PassKey 不受影响。",
     "unsupported": "此功能需要 HTTPS 或 localhost，以及支持 PassKey 的浏览器。",
     "saved": "PassKey 设置已更新",
     "failed": "PassKey 操作未完成，请重试。",
     "prompt": "使用指纹、面容或设备 PIN 验证身份。",
     "useToken": "使用管理员令牌",
-    "useKey": "使用 PassKey"
+    "useKey": "使用 PassKey",
+    "confirmLast": "「{{name}}」是最后一个 PassKey。删除后需使用管理员令牌登录，确定删除吗？",
+    "name": "PassKey 名称",
+    "placeholder": "例如，工作电脑",
+    "duplicate": "该名称已被使用，请换一个名称。",
+    "nameHint": "名称保存后无法修改。如需更改，请删除后重新添加。"
   },
   "common": {
     "save": "保存",

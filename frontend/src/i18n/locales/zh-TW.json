@@ -1,16 +1,21 @@
 {
   "passkey": {
     "title": "PassKey 登入",
-    "description": "開啟後預設使用 PassKey 登入，無需 Telegram 驗證碼。仍可使用管理員權杖。",
-    "add": "新增並開啟 PassKey",
-    "remove": "移除 PassKey",
-    "confirm": "移除後需使用管理員權杖登入。確定移除嗎？",
+    "description": "開啟 PassKey 登入更安全、更便捷，無需 Telegram 驗證碼二次驗證。",
+    "add": "新增 PassKey",
+    "remove": "刪除",
+    "confirm": "確定刪除「{{name}}」嗎？其他 PassKey 不受影響。",
     "unsupported": "此功能需要 HTTPS 或 localhost，以及支援 PassKey 的瀏覽器。",
     "saved": "PassKey 設定已更新",
     "failed": "PassKey 操作未完成，請重試。",
     "prompt": "使用指紋、臉部辨識或裝置 PIN 驗證身分。",
     "useToken": "使用管理員權杖",
-    "useKey": "使用 PassKey"
+    "useKey": "使用 PassKey",
+    "confirmLast": "「{{name}}」是最後一個 PassKey。刪除後需使用管理員權杖登入，確定刪除嗎？",
+    "name": "PassKey 名稱",
+    "placeholder": "例如，工作電腦",
+    "duplicate": "此名稱已被使用，請換一個名稱。",
+    "nameHint": "名稱儲存後無法修改。如需變更，請刪除後重新新增。"
   },
   "common": {
     "save": "儲存",

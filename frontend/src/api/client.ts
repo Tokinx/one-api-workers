@@ -198,6 +198,8 @@ async function request<T>(
 // API 方法
 export type PasskeyStatus = { registered: boolean; enabled: boolean }
 
+export type PasskeySettings = PasskeyStatus & { keys: { id: string; name: string }[] }
+
 function passkeyRequest<T>(path: string, body: unknown = {}) {
   return request<T>(`/api/admin/auth/passkey/${path}`, {
     method: 'POST',
@@ -399,12 +401,13 @@ export const apiClient = {
   checkAuth: () => request<ApiResponse>('/api/admin/channel', { method: 'GET' }),
 
   passkeyStatus: () => passkeyRequest<PasskeyStatus>('status'),
-  togglePasskey: (enabled: boolean) => passkeyRequest<PasskeyStatus>('toggle', { enabled }),
-  removePasskey: () => passkeyRequest<PasskeyStatus>('remove'),
-  registerPasskey: async () => {
-    const optionsJSON = await passkeyRequest<PublicKeyCredentialCreationOptionsJSON>('register/options')
+  listPasskeys: () => passkeyRequest<PasskeySettings>('list'),
+  togglePasskey: (enabled: boolean) => passkeyRequest<PasskeySettings>('toggle', { enabled }),
+  removePasskey: (id: string) => passkeyRequest<PasskeySettings>('remove', { id }),
+  registerPasskey: async (name: string) => {
+    const optionsJSON = await passkeyRequest<PublicKeyCredentialCreationOptionsJSON>('register/options', { name })
     const response = await startRegistration({ optionsJSON })
-    return passkeyRequest<PasskeyStatus>('register/verify', { challenge: optionsJSON.challenge, response })
+    return passkeyRequest<PasskeySettings>('register/verify', { name, challenge: optionsJSON.challenge, response })
   },
   loginWithPasskey: async () => {
     const optionsJSON = await passkeyRequest<PublicKeyCredentialRequestOptionsJSON>('login/options')

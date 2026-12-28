@@ -60,3 +60,18 @@ test("real local D1 grants one consumer of a correct code and exhausts five inco
     expect(failures.filter(result => result.reason === "验证码错误，已达到最大尝试次数")).toHaveLength(1);
     expect((await verifyAdminLoginChallenge(context, incorrect.challengeId, incorrect.code)).ok).toBe(false);
 });
+
+test("D1 upgrades single passkeys once, preserving counters, keys and enabled state by origin", async () => {
+    const database = context.env.DB;
+    await database.exec("DROP TABLE admin_passkey");
+    await database.exec("CREATE TABLE admin_passkey (origin TEXT PRIMARY KEY, id TEXT NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1)");
+    await database.exec("INSERT INTO admin_passkey VALUES ('https://a.test','a','pubA',7,0), ('https://b.test','b','pubB',9,1)");
+    await db.migrate(context);
+    await database.exec("INSERT INTO admin_passkey (origin,id,public_key,counter,enabled,name) VALUES ('https://a.test','c','pubC',3,0,'Phone')");
+    await db.migrate(context);
+    expect((await database.prepare("SELECT * FROM admin_passkey ORDER BY id").all()).results).toEqual([
+        { origin: "https://a.test", id: "a", public_key: "pubA", counter: 7, enabled: 0, name: "PassKey 1" },
+        { origin: "https://b.test", id: "b", public_key: "pubB", counter: 9, enabled: 1, name: "PassKey 1" },
+        { origin: "https://a.test", id: "c", public_key: "pubC", counter: 3, enabled: 0, name: "Phone" },
+    ]);
+});

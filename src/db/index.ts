@@ -4,6 +4,17 @@ import { CONSTANTS } from "../constants";
 import { getSetting, saveSetting } from "../utils";
 import { sanitizeChannelConfig } from "../channel-config";
 
+const PASSKEY_TABLE_SQL = `CREATE TABLE IF NOT EXISTS admin_passkey (
+    origin TEXT NOT NULL,
+    id TEXT NOT NULL,
+    public_key TEXT NOT NULL,
+    counter INTEGER NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    name TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (origin, id),
+    UNIQUE (origin, name)
+);`;
+
 const DB_INIT_QUERIES = `
 CREATE TABLE IF NOT EXISTS channel_config (
     key TEXT PRIMARY KEY,
@@ -39,13 +50,7 @@ CREATE TABLE IF NOT EXISTS admin_login_challenge (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS admin_passkey (
-    origin TEXT PRIMARY KEY,
-    id TEXT NOT NULL,
-    public_key TEXT NOT NULL,
-    counter INTEGER NOT NULL,
-    enabled INTEGER NOT NULL DEFAULT 1
-);
+${PASSKEY_TABLE_SQL}
 CREATE TABLE IF NOT EXISTS admin_passkey_challenge (
     challenge TEXT PRIMARY KEY,
     origin TEXT NOT NULL,
@@ -101,6 +106,7 @@ const toSingleStatement = (sql: string) => {
 
 const initializeSchema = async (c: Context<HonoCustomType>) => {
     await c.env.DB.exec(getInitQuery());
+    await migratePasskeys(c);
 };
 
 type TableInfoRow = {
@@ -204,6 +210,28 @@ const waitForMigrationLock = async (c: Context<HonoCustomType>): Promise<boolean
 
     return lockHeld;
 };
+
+async function migratePasskeys(c: Context<HonoCustomType>) {
+    const database = c.env.DB;
+    const hasName = async () => (await database.prepare("PRAGMA table_info(admin_passkey)")
+        .all<TableInfoRow>()).results.some(column => column.name === "name");
+    if (await hasName()) return;
+    if (!await waitForMigrationLock(c)) throw new Error("PassKey migration lock timeout");
+    try {
+        if (await hasName()) return;
+        // v0.1.0 allowed only one credential per origin. Rebuild atomically so a
+        // failed copy cannot lose credentials or leave a partially upgraded table.
+        await database.batch([
+            database.prepare("ALTER TABLE admin_passkey RENAME TO admin_passkey_legacy"),
+            database.prepare(toSingleStatement(PASSKEY_TABLE_SQL)),
+            database.prepare(`INSERT INTO admin_passkey (origin, id, public_key, counter, enabled, name)
+                SELECT origin, id, public_key, counter, enabled, 'PassKey 1' FROM admin_passkey_legacy`),
+            database.prepare("DROP TABLE admin_passkey_legacy"),
+        ]);
+    } finally {
+        await releaseMigrationLock(c);
+    }
+}
 
 const migrateApiTokenUsagePrecision = async (c: Context<HonoCustomType>) => {
     const hasLegacyTable = await doesTableExist(c, "api_token_legacy_precision");

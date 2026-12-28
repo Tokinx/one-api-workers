@@ -33,14 +33,32 @@ passkeys.use("*", async (c, next) => {
 });
 
 const originOf = (c: AdminContext) => c.req.header("Origin")!;
-const readKey = (c: AdminContext) => c.env.DB.prepare(
-    "SELECT * FROM admin_passkey WHERE origin = ?"
-).bind(originOf(c)).first<Passkey>();
+const readKeys = async (c: AdminContext) => (await c.env.DB.prepare(
+    "SELECT id, name, enabled FROM admin_passkey WHERE origin = ? ORDER BY rowid"
+).bind(originOf(c)).all<{ id: string; name: string; enabled: number }>()).results;
+
+const settings = async (c: AdminContext) => {
+    const keys = await readKeys(c);
+    return c.json({
+        registered: keys.length > 0,
+        enabled: !!keys[0]?.enabled,
+        keys: keys.map(({ id, name }) => ({ id, name })),
+    });
+};
+
+function parseName(value: unknown) {
+    if (typeof value !== "string") return null;
+    const name = value.trim();
+    return name.length > 0 && name.length <= 64 && !/[\x00-\x1f\x7f]/.test(name) ? name : null;
+}
 
 passkeys.post("/status", async c => {
-    const key = await readKey(c);
+    const key = await c.env.DB.prepare("SELECT enabled FROM admin_passkey WHERE origin = ? LIMIT 1")
+        .bind(originOf(c)).first<{ enabled: number }>();
     return c.json({ enabled: !!key?.enabled, registered: !!key });
 });
+
+passkeys.post("/list", settings);
 
 async function sessionHash(c: AdminContext, purpose: Purpose) {
     return purpose === "register" ? toSha256Hex(getAdminSessionTokenFromRequest(c) || "") : "";
@@ -65,11 +83,18 @@ async function consumeChallenge(c: AdminContext, purpose: Purpose, challenge: st
 }
 
 passkeys.post("/register/options", async c => {
-    if (await readKey(c)) return c.text("PassKey already registered", 409);
+    const body = await c.req.json<{ name: string }>().catch(() => null);
+    const name = parseName(body?.name);
+    if (!name) return c.text("Invalid PassKey name", 400);
+    const keys = await readKeys(c);
+    if (keys.some(key => key.name.toLowerCase() === name.toLowerCase())) {
+        return c.text("PassKey name already used", 409);
+    }
     const options = await generateRegistrationOptions({
         rpID: new URL(originOf(c)).hostname,
         rpName: "One API on Workers",
         userName: "admin",
+        excludeCredentials: keys.map(({ id }) => ({ id })),
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
     });
     await saveChallenge(c, "register", options.challenge);
@@ -77,8 +102,10 @@ passkeys.post("/register/options", async c => {
 });
 
 passkeys.post("/register/verify", async c => {
-    const body = await c.req.json<{ challenge: string; response: RegistrationResponseJSON }>().catch(() => null);
+    const body = await c.req.json<{ name: string; challenge: string; response: RegistrationResponseJSON }>().catch(() => null);
     if (!body || !await consumeChallenge(c, "register", body.challenge)) return c.text("Invalid challenge", 400);
+    const name = parseName(body.name);
+    if (!name) return c.text("Invalid PassKey name", 400);
     const result = await verifyRegistrationResponse({
         response: body.response,
         expectedChallenge: body.challenge,
@@ -88,11 +115,13 @@ passkeys.post("/register/verify", async c => {
     }).catch(() => null);
     if (!result?.verified) return c.text("PassKey registration failed", 400);
     const { id, publicKey, counter } = result.registrationInfo.credential;
-    const insert = await c.env.DB.prepare(`INSERT INTO admin_passkey (origin, id, public_key, counter)
-        VALUES (?, ?, ?, ?) ON CONFLICT(origin) DO NOTHING`)
-        .bind(originOf(c), id, isoBase64URL.fromBuffer(publicKey), counter).run();
-    if (!insert.meta.changes) return c.text("PassKey already registered", 409);
-    return c.json({ enabled: true, registered: true });
+    // Enable the first key automatically. Later additions respect the global switch.
+    const insert = await c.env.DB.prepare(`INSERT INTO admin_passkey (origin, id, public_key, counter, name, enabled)
+        VALUES (?1, ?2, ?3, ?4, ?5, COALESCE((SELECT enabled FROM admin_passkey WHERE origin = ?1 LIMIT 1), 1))
+        ON CONFLICT DO NOTHING`)
+        .bind(originOf(c), id, isoBase64URL.fromBuffer(publicKey), counter, name).run();
+    if (!insert.meta.changes) return c.text("PassKey or name already registered", 409);
+    return settings(c);
 });
 
 passkeys.post("/toggle", async c => {
@@ -101,17 +130,21 @@ passkeys.post("/toggle", async c => {
     const result = await c.env.DB.prepare("UPDATE admin_passkey SET enabled = ? WHERE origin = ?")
         .bind(Number(body.enabled), originOf(c)).run();
     if (!result.meta.changes) return c.text("No PassKey", 409);
-    return c.json({ enabled: body.enabled, registered: true });
+    return settings(c);
 });
 
 passkeys.post("/remove", async c => {
-    await c.env.DB.prepare("DELETE FROM admin_passkey WHERE origin = ?").bind(originOf(c)).run();
-    return c.json({ enabled: false, registered: false });
+    const body = await c.req.json<{ id: string }>().catch(() => null);
+    if (typeof body?.id !== "string" || !body.id) return c.text("Missing PassKey ID", 400);
+    const result = await c.env.DB.prepare("DELETE FROM admin_passkey WHERE origin = ? AND id = ?")
+        .bind(originOf(c), body.id).run();
+    if (!result.meta.changes) return c.text("PassKey not found", 404);
+    return settings(c);
 });
 
 passkeys.post("/login/options", async c => {
-    const key = await readKey(c);
-    if (!key?.enabled) return c.text("PassKey unavailable", 403);
+    const keys = (await readKeys(c)).filter(key => key.enabled);
+    if (!keys.length) return c.text("PassKey unavailable", 403);
     const limit = await consumeAdminRateLimit(c, {
         category: "passkey-login", maxAttempts: 12, windowMs: 60_000,
         blockDurationMs: 60_000, message: "Too many PassKey requests",
@@ -123,7 +156,7 @@ passkeys.post("/login/options", async c => {
     const options = await generateAuthenticationOptions({
         rpID: new URL(originOf(c)).hostname,
         userVerification: "required",
-        allowCredentials: [{ id: key.id }],
+        allowCredentials: keys.map(({ id }) => ({ id })),
     });
     await saveChallenge(c, "login", options.challenge);
     return c.json(options);
@@ -132,8 +165,10 @@ passkeys.post("/login/options", async c => {
 passkeys.post("/login/verify", async c => {
     const body = await c.req.json<{ challenge: string; response: AuthenticationResponseJSON }>().catch(() => null);
     if (!body || !await consumeChallenge(c, "login", body.challenge)) return c.text("Invalid challenge", 400);
-    const key = await readKey(c);
-    if (!key?.enabled || key.id !== body.response?.id) return c.text("Invalid PassKey", 401);
+    if (typeof body.response?.id !== "string") return c.text("Invalid PassKey", 401);
+    const key = await c.env.DB.prepare("SELECT * FROM admin_passkey WHERE origin = ? AND id = ? AND enabled = 1")
+        .bind(originOf(c), body.response.id).first<Passkey>();
+    if (!key) return c.text("Invalid PassKey", 401);
     const result = await verifyAuthenticationResponse({
         response: body.response,
         expectedChallenge: body.challenge,

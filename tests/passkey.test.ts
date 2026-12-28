@@ -10,10 +10,14 @@ import { createTestDatabase } from "./helpers/sqlite-d1";
 
 const app = new Hono<HonoCustomType>().route("/", adminApi);
 const origin = "https://admin.example.com";
-const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-const jwk = publicKey.export({ format: "jwk" });
-const id = randomBytes(32);
-const credential = { id: id.toString("base64url"), rawId: id.toString("base64url"), type: "public-key", clientExtensionResults: {} };
+function device() {
+    const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const id = randomBytes(32);
+    const credential = { id: id.toString("base64url"), rawId: id.toString("base64url"), type: "public-key", clientExtensionResults: {} };
+    return { privateKey, jwk: publicKey.export({ format: "jwk" }), id, credential };
+}
+const laptop = device();
+const phone = device();
 const hash = (data: string | Buffer) => createHash("sha256").update(data).digest();
 const rpHash = hash(new URL(origin).hostname);
 let fixture: ReturnType<typeof createTestDatabase>;
@@ -34,8 +38,8 @@ function post(path: string, body = {}, session = "", requestOrigin = origin) {
     }, fixture.context.env);
 }
 
-async function register() {
-    const options = await (await post("passkey/register/options", {}, cookie)).json();
+async function register(name = "Laptop", { jwk, id, credential } = laptop, expected = 200) {
+    const options = await (await post("passkey/register/options", { name }, cookie)).json();
     expect(options.authenticatorSelection.userVerification).toBe("required");
     const { challenge } = options;
     const cose = isoCBOR.encode(new Map<number, number | Uint8Array>([
@@ -49,11 +53,11 @@ async function register() {
         clientDataJSON: Buffer.from(JSON.stringify({ type: "webauthn.create", challenge, origin })).toString("base64url"),
         attestationObject: Buffer.from(attestationObject).toString("base64url"),
     } };
-    const result = await post("passkey/register/verify", { challenge, response }, cookie);
-    expect(result.status).toBe(200);
+    const result = await post("passkey/register/verify", { challenge, response, name }, cookie);
+    expect(result.status).toBe(expected);
 }
 
-async function assertion(flags = 5, signedOrigin = origin) {
+async function assertion(flags = 5, signedOrigin = origin, { privateKey, credential } = laptop) {
     const { challenge, userVerification } = await (await post("passkey/login/options")).json();
     expect(userVerification).toBe("required");
     const data = Buffer.from(JSON.stringify({ type: "webauthn.get", origin: signedOrigin, challenge }));
@@ -65,19 +69,19 @@ async function assertion(flags = 5, signedOrigin = origin) {
 }
 
 test("only an authenticated administrator can manage the passkey", async () => {
-    for (const path of ["register/options", "register/verify", "toggle", "remove"]) {
+    for (const path of ["list", "register/options", "register/verify", "toggle", "remove"]) {
         expect((await post("passkey/" + path)).status).toBe(401);
     }
     expect((await post("passkey/register/options", {}, cookie, "https://other.example.com")).status).toBe(403);
     await register();
-    expect((await post("passkey/register/options", {}, cookie)).status).toBe(409);
+    expect((await post("passkey/register/options", { name: " laptop " }, cookie)).status).toBe(409);
     const pending = await assertion();
     expect((await post("passkey/toggle", { enabled: false }, cookie)).status).toBe(200);
     expect((await post("passkey/login/options")).status).toBe(403);
     expect((await post("passkey/login/verify", pending)).status).toBe(401);
     await post("passkey/toggle", { enabled: true }, cookie);
     expect(await (await post("passkey/status")).json()).toEqual({ enabled: true, registered: true });
-    await post("passkey/remove", {}, cookie);
+    await post("passkey/remove", { id: laptop.credential.id }, cookie);
     expect(await (await post("passkey/status")).json()).toEqual({ enabled: false, registered: false });
 });
 
@@ -117,4 +121,38 @@ test("a signed passkey grants one session without Telegram code, token login sti
     } finally {
         telegram.mockRestore();
     }
+});
+
+test("device names stay private and deleting one key revokes only that credential", async () => {
+    await register();
+    const options = await (await post("passkey/register/options", { name: "Phone" }, cookie)).json();
+    expect(options.excludeCredentials.map(key => key.id)).toEqual([laptop.credential.id]);
+    await register(" Phone ", phone);
+    await register("Other", phone, 409);
+    const keys = [{ id: laptop.credential.id, name: "Laptop" }, { id: phone.credential.id, name: "Phone" }];
+    expect(await (await post("passkey/list", {}, cookie)).json()).toEqual({ enabled: true, registered: true, keys });
+    expect(await (await post("passkey/status")).json()).toEqual({ enabled: true, registered: true });
+    const login = await (await post("passkey/login/options")).json();
+    expect(login.allowCredentials).toEqual(keys.map(({ id }) => ({ type: "public-key", id })));
+    expect((await post("passkey/login/verify", await assertion())).status).toBe(200);
+    const pending = await assertion();
+    expect((await post("passkey/remove", {}, cookie)).status).toBe(400);
+    expect((await post("passkey/remove", { id: "unknown" }, cookie)).status).toBe(404);
+    const result = await post("passkey/remove", { id: laptop.credential.id }, cookie);
+    expect(await result.json()).toEqual({ enabled: true, registered: true, keys: [keys[1]] });
+    expect((await post("passkey/login/verify", pending)).status).toBe(401);
+    expect((await post("passkey/login/verify", await assertion(5, origin, phone))).status).toBe(200);
+    expect((await post("passkey/rename", { id: phone.credential.id, name: "New" }, cookie)).status).toBe(404);
+});
+
+test("names are required and adding a second device respects a disabled switch", async () => {
+    for (const name of [null, "   ", "a".repeat(65), "bad\nname"]) {
+        expect((await post("passkey/register/options", { name }, cookie)).status).toBe(400);
+    }
+    await register();
+    await post("passkey/toggle", { enabled: false }, cookie);
+    await register("Phone", phone);
+    expect((await post("passkey/login/options")).status).toBe(403);
+    await post("passkey/toggle", { enabled: true }, cookie);
+    expect((await (await post("passkey/login/options")).json()).allowCredentials).toHaveLength(2);
 });
